@@ -546,6 +546,39 @@ class _UiStallWatchdog:
         gc.set_threshold(g0, g1, 50)
         self._gc_start = 0.0
         threading.Thread(target=self._watch, name="ui-stall-watchdog", daemon=True).start()
+        # Memory grew to 4.4 GB over an 11-day run, full collections 225 -> 685 ms (2026-12-03):
+        # an hourly line shows which object type keeps growing.
+        self._mem_timer = QTimer(parent)
+        self._mem_timer.setInterval(60 * 60 * 1000)
+        self._mem_timer.timeout.connect(self._log_memory)
+        self._mem_timer.start()
+
+    @staticmethod
+    def _log_memory():
+        # ponytail: walks every tracked object on the UI thread (a second or two); remove once the growth is found
+        import collections
+        import ctypes
+        import ctypes.wintypes as wt
+        import gc
+
+        class _Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+            _fields_ = [("cb", wt.DWORD), ("PageFaultCount", wt.DWORD)] + [
+                (n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                                               "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                                               "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
+                                               "PrivateUsage")]
+        c = _Counters(cb=ctypes.sizeof(_Counters))
+        get = ctypes.windll.kernel32.K32GetProcessMemoryInfo
+        get.argtypes = [wt.HANDLE, ctypes.POINTER(_Counters), wt.DWORD]
+        get(wt.HANDLE(-1), ctypes.byref(c), c.cb)  # -1: this process
+        t0 = time.perf_counter()
+        objs = gc.get_objects()
+        n = len(objs)
+        top = collections.Counter(type(o).__name__ for o in objs).most_common(12)
+        del objs
+        log.info("Memory: private %d MB, working set %d MB, %d tracked objects (counted in %.1fs); most: %s",
+                 c.PrivateUsage >> 20, c.WorkingSetSize >> 20, n,
+                 time.perf_counter() - t0, ", ".join(f"{k} {v}" for k, v in top))
 
     def _heartbeat(self):
         self._beat = time.monotonic()
