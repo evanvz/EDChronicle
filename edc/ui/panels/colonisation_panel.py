@@ -29,7 +29,7 @@ from edc.ui.style import (
     card_style as _card_style, hdr_style as _hdr_style,
     set_table_empty_message as _empty, set_table_rows as _rows,
 )
-from edc.core.spansh_client import SpanshClient
+from edc.core.spansh_client import SpanshClient, find_sellers
 from edc.core import raven_colonial
 from edc.core.colonisation_plan_status import own_systems
 from edc.ui.formatting import clean_token, relative_time
@@ -222,6 +222,8 @@ class _RavenColonialWorker(QObject):
 
 _RAVEN_SOURCE_RADIUS_LY = 200
 _NO_RAVEN_SOURCE = f"No matching source within {_RAVEN_SOURCE_RADIUS_LY} ly."
+_SPANSH_COLOUR = "#C9A0FF"
+_SPANSH_TIP = "From Spansh: our own market data has no seller for this in range."
 
 
 class _RavenColonialSourcesWorker(QObject):
@@ -236,13 +238,14 @@ class _RavenColonialSourcesWorker(QObject):
     finished = pyqtSignal(dict)  # commodity symbol -> list[dict] (rows, distance_ly + pad_size already computed); {} = origin coords unknown
 
     def __init__(self, db_path, commodities: list, system_name: str, coords: Optional[tuple] = None,
-                 radius_ly: float = _RAVEN_SOURCE_RADIUS_LY):
+                 radius_ly: float = _RAVEN_SOURCE_RADIUS_LY, names: Optional[dict] = None):
         super().__init__()
         self._db_path = db_path
         self._commodities = commodities
         self._system_name = system_name   # sources are measured from here: the build's system or the ship's
         self._coords = coords             # known (x, y, z) of system_name, else looked up
         self._radius_ly = radius_ly
+        self._names = names or {}         # symbol -> in-game name, for the Spansh fallback
 
     def run(self):
         from persistence.database import Database
@@ -259,6 +262,11 @@ class _RavenColonialSourcesWorker(QObject):
                 except Exception:
                     log.exception("Nearest-source lookup failed for %r", symbol)
                     rows = []
+                # Our data has no large-pad seller: Spansh fills the gap, so every pad choice has candidates.
+                if self._names.get(symbol) and not any(r.get("pad_size") == "L" for r in rows):
+                    ours = {r.get("market_id") for r in rows}
+                    rows += [r for r in find_sellers(self._names[symbol], *here, self._radius_ly)
+                             if r["market_id"] not in ours]
                 rows.sort(key=lambda r: r.get("distance_ly", float("inf")))
                 results[symbol] = rows
         finally:
@@ -603,8 +611,10 @@ class _RavenColonialDialog(QDialog):
         self._status_label.setText("")
         self._sources_by_commodity = {}
         self._render_table()   # "Looking up…" while the new origin is searched
+        cats = self._panel._commodity_categories
+        names = {sym: cats.display_name_for(sym) for sym in remaining} if cats else {}
         self._sources_worker = _RavenColonialSourcesWorker(self._panel._repo.db.db_path, list(remaining.keys()),
-                                                           system_name, coords)
+                                                           system_name, coords, names=names)
         if self._sources_thread is not None:
             self._sources_thread.wait()  # old-thread teardown race -- see main_window.py's _start_spansh_enrich docstring
         self._sources_thread = QThread()
@@ -709,6 +719,10 @@ class _RavenColonialDialog(QDialog):
                     stock_text = f"{stock:,.0f}" + (" (short)" if short else "") if stock_known else "unknown"
                     stock_item = QTableWidgetItem(stock_text)
                     stock_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    if best.get("source") == "Spansh":
+                        colour = colour or QColor(_SPANSH_COLOUR)
+                        for it in (station_item, system_item):
+                            it.setToolTip(_SPANSH_TIP)
                     if colour:
                         for it in (station_item, pad_item, system_item, dist_item, stock_item):
                             it.setForeground(colour)
@@ -781,6 +795,35 @@ class _DepotSourcesWorker(QObject):
         self.finished.emit(stations, trailblazer)
 
 
+class _DepotSpanshWorker(QObject):
+    """Spansh fallback for the commodities our own market data has no seller for
+    within _SOURCE_RADIUS_LY of the construction system (network, worker thread)."""
+    finished = pyqtSignal(dict)  # commodity key -> find_sellers() rows
+
+    def __init__(self, db_path, system_name: str, names: dict):
+        super().__init__()
+        self._db_path = db_path
+        self._system_name = system_name
+        self._names = names          # commodity key -> in-game name
+
+    def run(self):
+        from persistence.database import Database
+        from persistence.repository import Repository
+
+        results = {key: [] for key in self._names}
+        try:
+            db = Database(self._db_path)
+            try:
+                here = Repository(db).get_system_coords_for_names([self._system_name]).get(self._system_name)
+            finally:
+                db.close()
+            for key, name in self._names.items() if here else ():
+                results[key] = find_sellers(name, *here, _SOURCE_RADIUS_LY)
+        except Exception:
+            log.exception("Spansh source lookup failed for %s", self._system_name)
+        self.finished.emit(results)
+
+
 class _ColonisationDetailDialog(QDialog):
     """Non-modal detail window for one construction site — full resource
     breakdown, with a per-commodity button to jump to Market tab and search
@@ -799,6 +842,8 @@ class _ColonisationDetailDialog(QDialog):
         self._stations: Optional[dict] = None   # None until the background lookup returns
         self._sources_done = False
         self._sources_shown = None               # what the where-to-buy list was last drawn from
+        self._spansh: Dict[str, list] = {}       # commodity key -> Spansh sellers, for what our data lacks
+        self._spansh_asked: set = set()
 
         layout = QVBoxLayout(self)
         hdr_row = QHBoxLayout()
@@ -1030,8 +1075,46 @@ class _ColonisationDetailDialog(QDialog):
             add(f"Stop {n}: {s['station_name']} — {s['system_name']}", s["items"], "#4D96FF",
                 system=s["system_name"], pad=s.get("pad_size") or "?",
                 dist=f"{s['distance_ly']:.1f}", updated=relative_time(oldest)[0] if oldest else "")
+        system_name = self._depot.get("system_name")
+        if unmet and system_name:
+            ask = {k: names[k] for k in unmet if k not in self._spansh_asked}
+            if ask:
+                self._start_spansh_fetch(system_name, ask)
+            spansh_stations: Dict = {}
+            for key in unmet:
+                for r in self._spansh.get(key, []):
+                    if r["market_id"] in stations:
+                        continue   # our own data already judged this station
+                    s = spansh_stations.setdefault(r["market_id"], {**r, "buys": {}})
+                    s["buys"][key] = (r["buy_price"], r["stock"], r["last_updated"])
+            sp_stops, unmet = plan_supply_stops(unmet, spansh_stations, min_pad, radii=(_SOURCE_RADIUS_LY,))
+            for s in sp_stops:
+                add(f"Spansh: {s['station_name']} — {s['system_name']}", s["items"], _SPANSH_COLOUR,
+                    system=s["system_name"], pad=s.get("pad_size") or "?", dist=f"{s['distance_ly']:.1f}",
+                    updated=relative_time(s["last_updated"])[0] if s.get("last_updated") else "")
         if unmet:
-            add(f"No seller within {_SOURCE_RADIUS_LY} ly", [(k, q, None) for k, q in sorted(unmet.items())], "#FF6B6B")
+            checking = system_name and any(k not in self._spansh for k in unmet)
+            title = f"No seller within {_SOURCE_RADIUS_LY} ly" + (
+                " — checking Spansh…" if checking else " (Spansh checked too)" if system_name else "")
+            add(title, [(k, q, None) for k, q in sorted(unmet.items())], "#FF6B6B")
+
+    def _start_spansh_fetch(self, system_name: str, names: dict) -> None:
+        self._spansh_asked |= set(names)
+        worker = _DepotSpanshWorker(self._panel._repo.db.db_path, system_name, names)
+        thread = QThread()
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_spansh)
+        worker.finished.connect(thread.quit, Qt.ConnectionType.DirectConnection)
+        jobs = self._panel._depot_source_jobs   # held by the panel: see _start_sources_fetch
+        jobs[:] = [j for j in jobs if j[0].isRunning()]
+        jobs.append((thread, worker))
+        thread.start()
+
+    def _on_spansh(self, results: dict) -> None:
+        self._spansh = {**self._spansh, **results}
+        self._sources_shown = None   # new answers: redraw even if the needs are unchanged
+        self._render_sources()
 
     def update_depot(self, depot: dict) -> None:
         """Re-fills status + resources; the panel calls this on every depot refresh so deliveries show live."""

@@ -20,7 +20,7 @@ def test_buy_near_selector_picks_build_or_ship(qapp, monkeypatch):
     class FakeWorker(cp.QObject):
         finished = cp.pyqtSignal(dict)
 
-        def __init__(self, db_path, commodities, system_name, coords=None):
+        def __init__(self, db_path, commodities, system_name, coords=None, names=None):
             super().__init__()
             self._system_name = system_name
             started.append((system_name, coords))

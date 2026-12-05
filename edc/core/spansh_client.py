@@ -17,8 +17,56 @@ log = logging.getLogger(__name__)
 _SEARCH_URL        = "https://spansh.co.uk/api/systems/search"
 _BODIES_SEARCH_URL = "https://spansh.co.uk/api/bodies/search"
 _DUMP_URL          = "https://spansh.co.uk/api/dump/{}"
+_STATIONS_SEARCH_URL = "https://spansh.co.uk/api/stations/search"
 _TIMEOUT    = 15
 _BODIES_TIMEOUT = 30
+# Spansh's station types minus fleet carriers (from COVAS NEXT's list, checked live
+# 2026-12-05: without it ~40% of nearby Steel sellers near Sol were carriers).
+_STATION_TYPES = ["Asteroid base", "Coriolis Starport", "Dodec Starport", "Mega ship", "Ocellus Starport",
+                  "Orbis Starport", "Outpost", "Planetary Outpost", "Planetary Port", "Settlement"]
+
+
+def find_sellers(commodity: str, x: float, y: float, z: float, radius_ly: float,
+                 max_age_days: int = 21, size: int = 50) -> List[Dict[str, Any]]:
+    """Nearest stations Spansh lists with `commodity` (in-game display name, e.g.
+    'Muon Imager') in stock, within radius_ly of (x, y, z) -- a fallback for
+    commodities our own EDDN market data has no seller for. Rows in
+    Repository.search_market_buy_prices' shape, nearest first, plus
+    source="Spansh". Request shape from COVAS NEXT's station finder, response
+    fields checked live 2026-12-05. [] on any error."""
+    body = {
+        "filters": {
+            "type": {"value": _STATION_TYPES},
+            "market": [{"name": commodity, "supply": {"value": ["1", "999999999"], "comparison": "<=>"}}],
+            "market_updated_at": {"comparison": "<=>", "value": [f"now-{max_age_days}d", "now"]},
+            "distance": {"min": "0", "max": str(radius_ly)},
+        },
+        "reference_coords": {"x": x, "y": y, "z": z},
+        "sort": [{"distance": {"direction": "asc"}}],
+        "size": size,
+        "page": 0,
+    }
+    try:
+        resp = requests.post(_STATIONS_SEARCH_URL, json=body, timeout=_TIMEOUT)
+        resp.raise_for_status()
+        results = resp.json().get("results") or []
+    except Exception as exc:
+        log.warning("Spansh seller search failed for %r: %s", commodity, exc)
+        return []
+    out = []
+    for s in results:
+        entry = next((m for m in (s.get("market") or [])
+                      if (m.get("commodity") or "").lower() == commodity.lower()), None)
+        if not entry or not entry.get("supply"):
+            continue
+        pad = ("L" if s.get("large_pads") else "M" if s.get("medium_pads") else
+               "S" if s.get("small_pads") else "?")
+        out.append({"market_id": s.get("market_id"), "station_name": s.get("name"),
+                    "station_type": s.get("type"), "system_name": s.get("system_name"),
+                    "buy_price": entry.get("buy_price"), "stock": entry["supply"],
+                    "last_updated": s.get("market_updated_at"), "distance_ly": float(s.get("distance") or 0.0),
+                    "pad_size": pad, "pad_known": pad != "?", "source": "Spansh"})
+    return out
 
 
 
