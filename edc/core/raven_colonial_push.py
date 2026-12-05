@@ -127,10 +127,14 @@ class RavenColonialPusher:
                     return
                 if self._post(f"/api/project/{build_id}", needs_payload(evt, build_id)):
                     self._last_needs[build_id] = current
+                    log.info("Raven Colonial: build progress sent for build %s (%d commodities still needed)",
+                             build_id, sum(1 for v in current.values() if v > 0))
                     self._on_status(f"{_now():%H:%M} Build progress sent")
                 return
             body = contribution_payload(evt)
             if self._post(f"/api/project/{build_id}/contribute/{quote(self._cmdr)}", body):
+                log.info("Raven Colonial: delivery sent for build %s: %d units (%d commodities)",
+                         build_id, sum(body.values()), len(body))
                 self._on_status(f"{_now():%H:%M} Delivered {sum(body.values())} units ({len(body)} commodities)")
                 return
         except Exception as exc:
