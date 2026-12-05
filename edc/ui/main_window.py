@@ -560,6 +560,7 @@ class _UiStallWatchdog:
         import ctypes
         import ctypes.wintypes as wt
         import gc
+        import types
 
         class _Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
             _fields_ = [("cb", wt.DWORD), ("PageFaultCount", wt.DWORD)] + [
@@ -575,10 +576,30 @@ class _UiStallWatchdog:
         objs = gc.get_objects()
         n = len(objs)
         top = collections.Counter(type(o).__name__ for o in objs).most_common(12)
+        events = [o for o in objs if type(o) is threading.Event][-3:]   # Events grow ~11/h (2026-12-05)
         del objs
         log.info("Memory: private %d MB, working set %d MB, %d tracked objects (counted in %.1fs); most: %s",
                  c.PrivateUsage >> 20, c.WorkingSetSize >> 20, n,
                  time.perf_counter() - t0, ", ".join(f"{k} {v}" for k, v in top))
+
+        def name(o):
+            if isinstance(o, threading.Thread):
+                target = getattr(getattr(o, "_target", None), "__qualname__", None)
+                return f"Thread {o.name!r} target={target} alive={o.is_alive()}"
+            if isinstance(o, types.ModuleType):
+                return f"module {o.__name__}"
+            return getattr(o, "__qualname__", None) or type(o).__qualname__
+
+        def held_by(o, depth, skip):   # skip: ids of this walk's own lists
+            refs = [r for r in gc.get_referrers(o) if id(r) not in skip and not isinstance(r, types.FrameType)][:3]
+            skip = skip | {id(refs)}
+            parts = []
+            for r in refs:
+                parts.append(name(r) if depth == 0 else f"{name(r)} <- ({held_by(r, depth - 1, skip)})")
+            return "; ".join(parts)
+
+        for e in events:
+            log.info("Memory: Event held by %s", held_by(e, 3, {id(events)}))
 
     def _heartbeat(self):
         self._beat = time.monotonic()
