@@ -220,6 +220,10 @@ class _RavenColonialWorker(QObject):
         self.finished.emit(project, error)
 
 
+_RAVEN_SOURCE_RADIUS_LY = 200
+_NO_RAVEN_SOURCE = f"No matching source within {_RAVEN_SOURCE_RADIUS_LY} ly."
+
+
 class _RavenColonialSourcesWorker(QObject):
     """One-shot background fetch of nearby buy sources for every
     still-needed commodity on a Raven Colonial build -- runs
@@ -229,13 +233,15 @@ class _RavenColonialSourcesWorker(QObject):
     _RavenColonialDialog._render_table) so changing the pad selector
     doesn't need a re-fetch -- all candidate rows within radius are kept,
     not just the best one."""
-    finished = pyqtSignal(dict)  # commodity symbol -> list[dict] (rows, distance_ly + pad_size already computed); {} = build system's coords unknown
+    finished = pyqtSignal(dict)  # commodity symbol -> list[dict] (rows, distance_ly + pad_size already computed); {} = origin coords unknown
 
-    def __init__(self, db_path, commodities: list, system_name: str, radius_ly: float = 100.0):
+    def __init__(self, db_path, commodities: list, system_name: str, coords: Optional[tuple] = None,
+                 radius_ly: float = _RAVEN_SOURCE_RADIUS_LY):
         super().__init__()
         self._db_path = db_path
         self._commodities = commodities
-        self._system_name = system_name   # the build's system: sources are always measured from there
+        self._system_name = system_name   # sources are measured from here: the build's system or the ship's
+        self._coords = coords             # known (x, y, z) of system_name, else looked up
         self._radius_ly = radius_ly
 
     def run(self):
@@ -246,7 +252,7 @@ class _RavenColonialSourcesWorker(QObject):
         results = {}
         try:
             repo = Repository(db)
-            here = repo.get_system_coords_for_names([self._system_name]).get(self._system_name)
+            here = self._coords or repo.get_system_coords_for_names([self._system_name]).get(self._system_name)
             for symbol in self._commodities if here else []:
                 try:
                     rows = repo.search_market_buy_prices(symbol, *here, self._radius_ly)
@@ -361,6 +367,16 @@ class _RavenColonialDialog(QDialog):
         self._pad_auto_label = QLabel("")
         self._pad_auto_label.setStyleSheet("color:#888888; font-size:11px; background:transparent; border:none;")
         pad_row.addWidget(self._pad_auto_label)
+        near_label = QLabel("Buy near:")
+        near_label.setStyleSheet("color:#9aa4b0; background:transparent; border:none;")
+        pad_row.addWidget(near_label)
+        # My location: e.g. filling a fleet carrier somewhere else before it jumps to the build
+        self._near_combo = QComboBox()
+        self._near_combo.addItem("Build system", "build")
+        self._near_combo.addItem("My current location", "me")
+        self._near_combo.setStyleSheet("background:#0a1520; color:#c8c8c8; border:1px solid #1e3a5a;")
+        self._near_combo.currentIndexChanged.connect(self._start_sources_fetch)
+        pad_row.addWidget(self._near_combo)
         pad_row.addStretch(1)
         layout.addLayout(pad_row)
 
@@ -407,7 +423,8 @@ class _RavenColonialDialog(QDialog):
             "not EDDN). This window never sends anything; your dock and delivery updates go there "
             "only if \"Send build progress and my deliveries to Raven Colonial\" is on in Settings. "
             "Nearest-source lookups "
-            "are this app's own EDDN-derived market data, within 100 ly of the build's system."
+            f"are this app's own EDDN-derived market data, within {_RAVEN_SOURCE_RADIUS_LY} ly of the system "
+            "chosen under Buy near."
         )
         note.setWordWrap(True)
         note.setStyleSheet("color:#9aa4b0; font-size:11px; background:transparent; border:none;")
@@ -570,12 +587,24 @@ class _RavenColonialDialog(QDialog):
 
     def _start_sources_fetch(self) -> None:
         remaining = self._remaining_commodities()
-        system_name = (self._project or {}).get("systemName")
+        coords = None
+        if self._near_combo.currentData() == "me":
+            state = self._panel._last_state
+            system_name = getattr(state, "system", None)
+            xyz = (getattr(state, "system_x", None), getattr(state, "system_y", None), getattr(state, "system_z", None))
+            coords = None if None in xyz else xyz
+        else:
+            system_name = (self._project or {}).get("systemName")
         if not remaining or not system_name:
             return
         if self._sources_thread and self._sources_thread.isRunning():
-            return
-        self._sources_worker = _RavenColonialSourcesWorker(self._panel._repo.db.db_path, list(remaining.keys()), system_name)
+            return   # _on_sources_fetched re-runs this if the choice changed meanwhile
+        self._sources_origin = self._near_combo.currentData()
+        self._status_label.setText("")
+        self._sources_by_commodity = {}
+        self._render_table()   # "Looking up…" while the new origin is searched
+        self._sources_worker = _RavenColonialSourcesWorker(self._panel._repo.db.db_path, list(remaining.keys()),
+                                                           system_name, coords)
         if self._sources_thread is not None:
             self._sources_thread.wait()  # old-thread teardown race -- see main_window.py's _start_spansh_enrich docstring
         self._sources_thread = QThread()
@@ -586,9 +615,13 @@ class _RavenColonialDialog(QDialog):
         self._sources_thread.start()
 
     def _on_sources_fetched(self, sources: dict) -> None:
+        if self._sources_origin != self._near_combo.currentData():
+            self._sources_thread.wait()
+            self._start_sources_fetch()
+            return
         if not sources:
-            system_name = (self._project or {}).get("systemName")
-            self._status_label.setText(f"No coordinates known for {system_name} yet — can't look up sources near it.")
+            self._status_label.setText(f"No coordinates known for {self._sources_worker._system_name} yet "
+                                       "— can't look up sources near it.")
             sources = {sym: [] for sym in self._remaining_commodities()}
         self._sources_by_commodity = sources
         self._render_table()
@@ -680,7 +713,7 @@ class _RavenColonialDialog(QDialog):
                         for it in (station_item, pad_item, system_item, dist_item, stock_item):
                             it.setForeground(colour)
                 else:
-                    placeholder = "No matching source within 100 ly of the build." if symbol in self._sources_by_commodity else "Looking up…"
+                    placeholder = _NO_RAVEN_SOURCE if symbol in self._sources_by_commodity else "Looking up…"
                     station_item = QTableWidgetItem(placeholder)
                     station_item.setForeground(QColor("#888888"))
                     pad_item = QTableWidgetItem("")
@@ -708,7 +741,7 @@ class _RavenColonialDialog(QDialog):
         if column not in (3, 5):  # Source Station, Source System
             return
         item = self._table.item(row, column)
-        if item and item.text() and item.text() not in ("—", "No matching source within 100 ly.", "Looking up…"):
+        if item and item.text() and item.text() not in ("—", _NO_RAVEN_SOURCE, "Looking up…"):
             QApplication.clipboard().setText(item.text())
 
 
