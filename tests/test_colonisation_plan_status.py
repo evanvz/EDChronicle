@@ -76,3 +76,16 @@ def test_body_links_take_the_first_open_surface_step_on_the_sites_body():
     stored = [row(20, "Building", "HIP 1 A 4 a", "surface", 1)]
     assert [u["market_id"] for u in body_links(steps, stored, depots, SA)] == [30]
     assert [d["market_id"] for d in unlinked_depots(stored, depots, SA)] == [10, 50]
+
+
+def test_built_facility_follows_the_sites_tonnage():
+    # Evan 2026-12-06: B1's last site was planned as Hub > Extraction but needed 5690 t, a medium settlement.
+    from edc.core.colonisation_plan_status import built_facility
+    site = lambda t: {"resources": [{"name": "Steel", "required": t, "provided": t}]}
+    assert built_facility("extraction_hub", site(5690)) == "mining_settlement_medium"   # planned economy kept
+    assert built_facility("mining_settlement_medium", site(5690)) == "mining_settlement_medium"
+    assert built_facility("mining_settlement_medium", site(9990)) == "extraction_hub"
+    assert built_facility("extraction_hub", {"resources": []}) == "extraction_hub"     # no tonnage yet
+    stored = [row(11, "Complete", "B 1", "surface", 5, "extraction_hub")]
+    out = status_updates(stored, [{**depot(1, 11, 1), **site(5690)}], SA, PRIMARY)
+    assert [r["facility"] for r in out if r["slot_index"] == 5] == ["mining_settlement_medium"]

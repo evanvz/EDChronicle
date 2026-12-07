@@ -1,3 +1,23 @@
+from edc.core import colonisation_facilities
+
+
+def built_facility(planned, depot):
+    """The facility a site really is, from its total required tonnes: the journal only calls a site
+    PlanetaryConstructionDepot/SpaceConstructionDepot. Keeps the planned one when its size fits; else the
+    closest-sized facility, the planned economy first (size alone can't tell economies apart)."""
+    fac = colonisation_facilities.load()
+    need = sum(r.get("required") or 0 for r in depot.get("resources") or [])
+    p = fac.get(planned)
+    if not need or not p or not p["haul"]:
+        return planned
+    off = lambda k: abs(fac[k]["haul"] - need) / need
+    if off(planned) <= 0.1:
+        return planned
+    econ = lambda k: fac[k]["name"].split(" > ")[1:2]
+    near = [k for k, f in fac.items() if f["location"] == p["location"] and f["haul"] and off(k) <= 0.1]
+    return min([k for k in near if econ(k) == econ(planned)] or near, key=off, default=planned)
+
+
 def own_systems(depots):
     """{system_address: system_name} of every system with a construction site, in depot order."""
     return {d["system_address"]: d["system_name"] for d in depots
@@ -21,8 +41,11 @@ def status_updates(stored, depots, system_address, primary):
         if r["market_id"] is None:
             continue
         d = by_market.get(r["market_id"])
-        if d and d["complete"] and r["status"] != "Complete":
-            out.append({**r, "status": "Complete"})
+        if d:
+            fixed = {**r, "facility": built_facility(r["facility"], d),
+                     "status": "Complete" if d["complete"] else r["status"]}
+            if fixed != r:
+                out.append(fixed)
     if pd:
         status = "Complete" if pd["complete"] else "Building"
         if primary_row is None:
@@ -49,7 +72,7 @@ def body_links(steps, stored, depots, system_address):
                   and (s["body"], s["location"], s["slot_index"]) not in taken), None)
         if s:
             taken.add((s["body"], s["location"], s["slot_index"]))
-            out.append({"facility": s["facility"], "body": s["body"], "location": s["location"],
+            out.append({"facility": built_facility(s["facility"], d), "body": s["body"], "location": s["location"],
                         "slot_index": s["slot_index"], "status": "Complete" if d["complete"] else "Building",
                         "market_id": d["market_id"]})
     return out
