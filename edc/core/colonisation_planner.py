@@ -174,8 +174,7 @@ def plan(system: dict, slots: list[dict], primary_body: str, group: bool, kind: 
                       "error": (item["error"]
                                 or (("a belt takes only an Asteroid Starport" if belt(body)
                                      else "an Asteroid Starport needs an asteroid belt") if belt_misfit else None)
-                                or ("can't build solo" if not group and key in ("dodec_starport", "large_planetary_port")
-                                    else None)
+                                # Evan 2026-12-06: solo may hand-pick a Tier 3 port; templates still leave them out
                                 or (third if clash else None)
                                 or (f"not enough {short_of} points" if short_of else None)) if item else None})
         return True

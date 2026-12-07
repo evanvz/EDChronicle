@@ -309,10 +309,10 @@ def test_fixed_step_short_of_points_is_placed_with_error():
     assert s["facility"] == "dodec_starport" and s["error"] == "not enough T3 points" and s["t3"] < 0
 
 
-def test_fixed_solo_tier3_port_is_placed_with_warning():
-    # Evan 2026-11-09: a hand-picked bad option is kept, but warned
+def test_fixed_solo_tier3_port_is_allowed():
+    # Evan 2026-12-06: solo may hand-pick a Tier 3 port (only the points warning remains)
     s = _fixed(_item("dodec_starport", f"{DRM} 2", "orbital", 0))["steps"][1]
-    assert s["facility"] == "dodec_starport" and s["error"] == "can't build solo"
+    assert s["facility"] == "dodec_starport" and s["error"] == "not enough T3 points"
 
 
 def test_fixed_step_giving_a_third_economy_is_placed_with_warning():
