@@ -34,6 +34,14 @@ def relative_time(iso_str: str) -> Tuple[str, float]:
         return iso_str, float("inf")
 
 
+# Frontier 4.5.0.0 (Law & Disorder, 2026-12-09): Interstellar Factors removed; how a bounty clears depends on
+# the Crime Tier shown in the cockpit (the journal doesn't report the tier yet)
+CRIME_TIER_HELP = ("Tier 1-2: pay at any Administrative Contact (station or fleet carrier services, or a "
+                   "Syndicate Administrator). Tier 3: hand yourself in to authority ships or an Administrative "
+                   "Contact and go to prison. Tier 4-5: pay a Record Cleaner (Medium/High Criminal systems). "
+                   "Your Crime Tier shows in the cockpit.")
+
+
 def bounty_age_days(commit_ts: str) -> Optional[float]:
     """Age in days since a bounty/fine's CommitCrime timestamp (ISO-8601
     UTC, e.g. "2026-08-23T18:01:51Z") — used for the 7-day dormancy cutoff

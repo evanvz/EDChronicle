@@ -106,8 +106,8 @@ class CombatPanel(QWidget):
         content_l.setAlignment(Qt.AlignmentFlag.AlignTop)
         scroll.setWidget(content)
 
-        # ── Notoriety card (always visible — distinct from bounties, can't
-        # be paid off, only decays with active play) ───────────────────────
+        # ── Notoriety card (always visible — distinct from bounties; per ship
+        # since Law & Disorder, removed at a Record Cleaner) ────────────────
         self.notoriety_card = QFrame()
         self.notoriety_card.setStyleSheet(card_style("yellow"))
         notoriety_l = QVBoxLayout(self.notoriety_card)
@@ -161,10 +161,8 @@ class CombatPanel(QWidget):
         self.bounty_card.setVisible(False)
 
         # ── Fine clearance card (hidden unless a fine is active) ──────────
-        # Fines are the opposite of bounties: paid at ANY station the
-        # issuing faction controls, no danger, no Interstellar Factors
-        # markup -- so this points at the closest station that faction
-        # controls, not one excluding it.
+        # Since Law & Disorder fines are paid at any Administrative Contact
+        # or on an authority scan, so no station is suggested.
         self.fine_card = QFrame()
         self.fine_card.setStyleSheet(
             "QFrame { background: #2a220a; border: 1px solid #4a3e1e;"
@@ -564,16 +562,16 @@ class CombatPanel(QWidget):
             self.notoriety_summary.setText(f"Clean (as of {ts}).")
             return
 
-        min_hours = estimate * 2
         est_note = (f" Includes an estimated {pending} point{'s' if pending != 1 else ''} from "
                     f"recent murder{'' if pending == 1 else 's'} (journal reports murders, "
                     f"not the notoriety number — open the in-game Statistics panel for an exact "
                     f"reading).") if pending else ""
+        # Frontier 4.5.0.0 (Law & Disorder, 2026-12-09): notoriety is per ship; cleared at a Record Cleaner
+        # (security -2/-3 criminal systems) for a fee, or decays only with the squadron Crime Decay perk
         self.notoriety_summary.setText(
-            f"Level {estimate} (reading {ts}). Decays 1 point per 2 hours of active "
-            f"in-game time (paused at the main menu) — at least {min_hours}h of "
-            f"continuous play to fully clear. Can't be paid off — and blocks "
-            f"paying bounties/fines at Interstellar Factors while non-zero.{est_note}"
+            f"Level {estimate} (reading {ts}). Since Law & Disorder notoriety sits on the ship: "
+            f"a Record Cleaner (Medium/High Criminal systems) removes it for a fee; it only wears off "
+            f"over time with the squadron Crime Decay perk. Notorious ships get scanned more.{est_note}"
         )
 
     def _refresh_bounty_card(self, state):
@@ -583,39 +581,9 @@ class CombatPanel(QWidget):
             return
 
         self.bounty_card.setVisible(True)
-        last_commit = getattr(state, "bounty_last_commit", None) or {}
-        parts = []
-        for faction, amount in active.items():
-            part = f"{faction}: {amount:,} Cr"
-            age_days = fmt.bounty_age_days(last_commit.get(faction) or "")
-            if age_days is not None:
-                if age_days >= 7:
-                    part += f" — DORMANT ({age_days:.0f}d old: hidden from scans, only payable at a station this faction controls)"
-                else:
-                    part += f" ({6 - int(age_days)}d until dormant)"
-            parts.append(part)
+        parts = [f"{faction}: {amount:,} Cr" for faction, amount in active.items()]
         self.bounty_summary.setText("Outstanding: " + "  |  ".join(parts))
-
-        station = getattr(state, "closest_interstellar_factors", None)
-        if not isinstance(station, dict):
-            self.bounty_station.setText(
-                "No confirmed Interstellar Factors station known yet — "
-                "dock somewhere offering it to record it."
-            )
-            return
-
-        dist = station.get("distance_ly")
-        dist_txt = f"{dist:.1f} ly" if isinstance(dist, (int, float)) else "? ly"
-        visited_txt, _ = fmt.relative_time(station.get("last_visited") or "")
-        pad_size = station.get("pad_size") or "?"
-        pad_txt = f"{pad_size} pad" if pad_size != "?" else "pad size unknown"
-        self.bounty_station.setText(
-            f"Closest known: {station.get('station_name') or '?'} "
-            f"({station.get('system_name') or '?'}), {dist_txt}, {pad_txt} — "
-            f"controlled by {station.get('station_faction') or 'unknown faction'}. "
-            f"Confirmed {visited_txt} — Interstellar Factors availability "
-            f"shifts with system security/BGS, so verify on arrival."
-        )
+        self.bounty_station.setText(fmt.CRIME_TIER_HELP)
 
     def _refresh_fine_card(self, state):
         active = getattr(state, "active_fines", None) or {}
@@ -626,25 +594,9 @@ class CombatPanel(QWidget):
         self.fine_card.setVisible(True)
         parts = [f"{faction}: {amount:,} Cr" for faction, amount in active.items()]
         self.fine_summary.setText("Outstanding: " + "  |  ".join(parts))
-
-        stations = getattr(state, "closest_fine_stations", None) or {}
-        lines = []
-        for faction in active:
-            station = stations.get(faction)
-            if not isinstance(station, dict):
-                lines.append(f"{faction}: no confirmed controlled station known yet.")
-                continue
-            dist = station.get("distance_ly")
-            dist_txt = f"{dist:.1f} ly" if isinstance(dist, (int, float)) else "? ly"
-            visited_txt, _ = fmt.relative_time(station.get("last_visited") or "")
-            lines.append(
-                f"{faction}: {station.get('station_name') or '?'} "
-                f"({station.get('system_name') or '?'}), {dist_txt} — "
-                f"confirmed {visited_txt}."
-            )
         self.fine_stations.setText(
-            "Pay at any station the issuing faction controls (no risk, no markup) — "
-            + " ".join(lines)
+            "Pay at any Administrative Contact (station or fleet carrier services, or a Syndicate "
+            "Administrator), or straight away when an authority ship scans you."
         )
 
     def _refresh_massacre_card(self, state):

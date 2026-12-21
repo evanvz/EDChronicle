@@ -727,40 +727,7 @@ class OverviewPanel(QWidget):
         bounties = getattr(state, "active_bounties", None) or {}
         if bounties:
             total = sum(bounties.values())
-            # Dormancy countdown for whichever outstanding bounty is
-            # closest to (or already past) dormancy, not just whichever
-            # faction happens to iterate first.
-            last = getattr(state, "bounty_last_commit", None) or {}
-            dormant_note = ""
-            is_dormant = False
-            max_age_days = None
-            for faction, amount in bounties.items():
-                age_days = fmt.bounty_age_days(last.get(faction) or "")
-                if age_days is None:
-                    continue
-                if max_age_days is None or age_days > max_age_days:
-                    max_age_days = age_days
-            if max_age_days is not None:
-                if max_age_days >= 7:
-                    is_dormant = True
-                    dormant_note = f" — <b>DORMANT</b>: only payable at a station this faction controls"
-                else:
-                    days_left = max(1, 7 - int(max_age_days))
-                    dormant_note = f" — goes dormant in {days_left}d"
-            # A dormant bounty is never payable at Interstellar Factors --
-            # the generic IF suggestion directly contradicted the DORMANT
-            # note right next to it (confirmed live: visited several IF
-            # contacts, none showed anything owed, because it's dormant).
-            # dormant_note already says where it IS payable, so nothing
-            # more to add in that case.
-            payment_note = (
-                "" if is_dormant else
-                " Notoriety-clean commanders can pay at any Interstellar Factors contact (+25% fee)."
-            )
-            items.append((
-                0,
-                f"⚖️ <b>Pay off bounty:</b> {total:,} Cr outstanding{dormant_note}.{payment_note}"
-            ))
+            items.append((0, f"⚖️ <b>Pay off bounty:</b> {total:,} Cr outstanding. {fmt.CRIME_TIER_HELP}"))
 
         notoriety = getattr(state, "notoriety", None)
         pending = getattr(state, "notoriety_est_pending_murders", 0) or 0
@@ -768,8 +735,8 @@ class OverviewPanel(QWidget):
         if est > 0:
             items.append((
                 0,
-                f"🔥 <b>Notoriety {est}:</b> blocks bounty/fine payments at Interstellar Factors "
-                f"until it decays (~2h play per point). Open the in-game Statistics panel for an exact reading."
+                f"🔥 <b>Ship notoriety {est}:</b> a Record Cleaner (Medium/High Criminal systems) removes it for a fee. "
+                f"Open the in-game Statistics panel for an exact reading."
             ))
 
         fines = getattr(state, "active_fines", None) or {}
@@ -777,7 +744,7 @@ class OverviewPanel(QWidget):
             total = sum(fines.values())
             items.append((
                 1,
-                f"⚖️ <b>Pay fines:</b> {total:,} Cr — at any station the issuing faction controls (no fee, no danger)."
+                f"⚖️ <b>Pay fines:</b> {total:,} Cr — at any Administrative Contact, or when an authority ship scans you."
             ))
 
         # ── Unfinished work ──
