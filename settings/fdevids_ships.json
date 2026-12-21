@@ -1,6 +1,6 @@
 {
  "source": "EDCD/FDevIDs shipyard.csv",
- "count": 48,
+ "count": 49,
  "symbols": {
   "sidewinder": {
    "name": "Sidewinder"
@@ -145,6 +145,9 @@
   },
   "mediumtransport01": {
    "name": "Lynx Highliner"
+  },
+  "mediumsmuggler01": {
+   "name": "Copperhead"
   }
  }
 }
