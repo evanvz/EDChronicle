@@ -1,6 +1,6 @@
 {
   "last_updated": "2026-09-21",
-  "source": "Landing pad size derived from EDCD/coriolis-data ships/*.json properties.class (1=Small, 2=Medium, 3=Large -- Frontier's own ship size class, which determines max landing pad) -- https://github.com/EDCD/coriolis-data (MIT licensed). Joined against this app's own settings/fdevids_ships.json symbols by matching ship display name. 'Lynx Highliner' (mediumtransport01) isn't in coriolis-data yet (too new) -- omitted, not guessed.",
+  "source": "Landing pad size derived from EDCD/coriolis-data ships/*.json properties.class (1=Small, 2=Medium, 3=Large -- Frontier's own ship size class, which determines max landing pad) -- https://github.com/EDCD/coriolis-data (MIT licensed). Joined against this app's own settings/fdevids_ships.json symbols by matching ship display name. Ships newer than coriolis-data (Lynx Highliner mediumtransport01, Anaconda Mk II anacondamkii, Copperhead mediumsmuggler01) take the 'Landing Pad Requirement' from Frontier's store pages elitedangerous.com/store/ships/<name>, checked 2026-12-21.",
   "pad_sizes": {
     "sidewinder": "S",
     "eagle": "S",
@@ -49,6 +49,8 @@
     "lakonminer": "M",
     "explorer_nx": "L",
     "smallcombat01_nx": "S",
-    "mediumsmuggler01": "M"
+    "mediumsmuggler01": "M",
+    "mediumtransport01": "M",
+    "anacondamkii": "L"
   }
 }

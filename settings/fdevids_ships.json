@@ -1,6 +1,6 @@
 {
  "source": "EDCD/FDevIDs shipyard.csv",
- "count": 49,
+ "count": 50,
  "symbols": {
   "sidewinder": {
    "name": "Sidewinder"
@@ -148,6 +148,9 @@
   },
   "mediumsmuggler01": {
    "name": "Copperhead"
+  },
+  "anacondamkii": {
+   "name": "Anaconda Mk II"
   }
  }
 }
