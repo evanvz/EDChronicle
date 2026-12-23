@@ -1284,7 +1284,11 @@ class EventEngine:
 
         elif name == "Statistics":
             crime = event.get("Crime")
-            if isinstance(crime, dict) and isinstance(crime.get("Notoriety"), int):
+            if isinstance(crime, dict) and not isinstance(crime.get("Notoriety"), int):
+                # 4.5 (Law & Disorder) dropped Crime.Notoriety: an older reading would only go stale
+                self.state.notoriety = None
+                self.state.notoriety_timestamp = None
+            elif isinstance(crime, dict):
                 self.state.notoriety = crime["Notoriety"]
                 self.state.notoriety_timestamp = event.get("timestamp")
                 # Authoritative reading supersedes any pending murder count.

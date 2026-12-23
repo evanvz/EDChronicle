@@ -736,7 +736,7 @@ class OverviewPanel(QWidget):
             items.append((
                 0,
                 f"🔥 <b>Ship notoriety {est}:</b> a Record Cleaner (Medium/High Criminal systems) removes it for a fee. "
-                f"Open the in-game Statistics panel for an exact reading."
+                f"Check the cockpit for the exact level."
             ))
 
         fines = getattr(state, "active_fines", None) or {}

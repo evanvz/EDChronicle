@@ -37,8 +37,11 @@ def scan_latest_notoriety(journal_dir: Path) -> Optional[Dict[str, Any]]:
                     if event.get("event") != "Statistics":
                         continue
                     crime = event.get("Crime")
-                    if isinstance(crime, dict) and isinstance(crime.get("Notoriety"), int):
-                        latest = {"notoriety": crime["Notoriety"], "timestamp": event.get("timestamp")}
+                    # 4.5 (Law & Disorder) dropped Crime.Notoriety: the newest Statistics without it means no reading
+                    if isinstance(crime, dict):
+                        n = crime.get("Notoriety")
+                        latest = ({"notoriety": n, "timestamp": event.get("timestamp")} if isinstance(n, int)
+                                  else {"notoriety": None, "timestamp": None})
         except OSError:
             continue
         if latest is not None:

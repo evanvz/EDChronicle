@@ -555,7 +555,8 @@ class CombatPanel(QWidget):
         estimate = pending if notoriety is None else notoriety + pending
 
         if notoriety is None and not pending:
-            self.notoriety_summary.setText("No reading yet — open the in-game Statistics panel once to record it.")
+            self.notoriety_summary.setText("Not in the journal since Law & Disorder (4.5): check your ship's "
+                                           "notoriety in the cockpit.")
             return
 
         if estimate <= 0:
@@ -564,12 +565,11 @@ class CombatPanel(QWidget):
 
         est_note = (f" Includes an estimated {pending} point{'s' if pending != 1 else ''} from "
                     f"recent murder{'' if pending == 1 else 's'} (journal reports murders, "
-                    f"not the notoriety number — open the in-game Statistics panel for an exact "
-                    f"reading).") if pending else ""
+                    f"not the notoriety number — check the cockpit for the exact level).") if pending else ""
         # Frontier 4.5.0.0 (Law & Disorder, 2026-12-09): notoriety is per ship; cleared at a Record Cleaner
         # (security -2/-3 criminal systems) for a fee, or decays only with the squadron Crime Decay perk
         self.notoriety_summary.setText(
-            f"Level {estimate} (reading {ts}). Since Law & Disorder notoriety sits on the ship: "
+            f"Level {estimate}" + (f" (reading {ts})" if notoriety is not None else " (estimate)") + ". Since Law & Disorder notoriety sits on the ship: "
             f"a Record Cleaner (Medium/High Criminal systems) removes it for a fee; it only wears off "
             f"over time with the squadron Crime Decay perk. Notorious ships get scanned more.{est_note}"
         )
