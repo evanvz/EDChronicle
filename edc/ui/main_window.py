@@ -104,7 +104,7 @@ from edc.core.guardian_technology_broker import GuardianTechnologyBrokerTable
 from edc.core.ship_pad_sizes import ShipPadSizeTable
 from edc.core.commodity_categories import CommodityCategoryTable
 from edc.core.fdevids_names import ShipNameTable
-from edc.core.bounty_scanner import scan_active_bounties_with_dates
+from edc.core.bounty_scanner import scan_active_bounties
 from edc.core.fine_scanner import scan_active_fines
 from edc.core.bgs_conflicts import active_system_war, squadron_faction_name
 from edc.core.combat_bond_scanner import scan_unredeemed_combat_total
@@ -404,7 +404,7 @@ class _StartupHistoryScanWorker(QObject):
             "active_combat_bonds": {},
             "squadron_rec": None, "carrier_rec": None, "active_missions": {}, "pp_pledge": None,
             "conflict_progress": {}, "pp_last_collect": {}, "pp_deliveries": {},
-            "bounty_last_commit": {}, "visited_megaships": {},
+            "visited_megaships": {},
         }
         if not self._journal_dir:
             self.finished.emit(result)
@@ -412,7 +412,7 @@ class _StartupHistoryScanWorker(QObject):
 
         path = Path(self._journal_dir)
         try:
-            result["active_bounties"], result["bounty_last_commit"] = scan_active_bounties_with_dates(path)
+            result["active_bounties"] = scan_active_bounties(path)
         except Exception:
             log.exception("Failed to scan journal history for active bounties")
         try:
@@ -3633,7 +3633,6 @@ class MainWindow(QMainWindow):
         __init__ before active bounties/combat bonds/squadron/carrier/
         missions/visited megaships moved to _StartupHistoryScanWorker."""
         self.state.active_bounties = result["active_bounties"]
-        self.state.bounty_last_commit = result.get("bounty_last_commit") or {}
         self.state.active_fines = result["active_fines"]
 
         combat_unsold_total = result["combat_unsold_total"]

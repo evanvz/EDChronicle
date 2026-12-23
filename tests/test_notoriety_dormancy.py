@@ -1,4 +1,4 @@
-"""Notoriety estimation + bounty dormancy tracking."""
+"""Notoriety estimation."""
 from edc.core.event_engine import EventEngine
 from edc.core.state import GameState
 
@@ -32,14 +32,6 @@ def test_statistics_resets_pending():
                "Crime": {"Notoriety": 0}})
     assert e.state.notoriety == 0
     assert e.state.notoriety_est_pending_murders == 0
-
-
-def test_bounty_last_commit_recorded_and_cleared():
-    e = _engine()
-    e.process(_evt(CrimeType="assault", Faction="F", Bounty=1000))
-    assert e.state.bounty_last_commit == {"F": "2026-08-26T12:00:00Z"}
-    e.process({"event": "PayBounties", "timestamp": "2026-08-26T13:00:00Z", "Faction": "F"})
-    assert e.state.bounty_last_commit == {}
 
 
 def test_nonmurder_crime_no_notoriety_estimate():

@@ -142,11 +142,6 @@ class GameState:
     # across restarts (loaded/saved via SessionLedger) since a real bounty
     # doesn't go away just because the app restarted.
     active_bounties: Dict[str, int] = field(default_factory=dict)
-    # Timestamp of the most recent CommitCrime per bounty faction — a bounty
-    # older than 7 days goes DORMANT (hidden from scans; only payable at a
-    # station controlled by the issuing faction, per Frontier's Crime &
-    # Punishment rules), so the age matters as much as the amount.
-    bounty_last_commit: Dict[str, str] = field(default_factory=dict)
     closest_squadron_station: Optional[Dict[str, Any]] = None
 
     # Fines (CommitCrime with a Fine field, cleared by PayFines) are a

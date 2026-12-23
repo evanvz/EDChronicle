@@ -9,7 +9,7 @@ ever cleared the bounty afterward, since it only ever watched for
 PayBounties/PayFines."""
 from edc.core.event_engine import EventEngine
 from edc.core.state import GameState
-from edc.core.bounty_scanner import scan_active_bounties_with_dates
+from edc.core.bounty_scanner import scan_active_bounties
 from edc.core.fine_scanner import scan_active_fines
 
 
@@ -28,7 +28,6 @@ def test_resurrect_clears_active_bounties(tmp_path):
     engine.process({"event": "Died", "KillerName": "Someone"})
     engine.process({"event": "Resurrect", "Option": "recover", "Cost": 1000, "Bankrupt": False})
     assert engine.state.active_bounties == {}
-    assert engine.state.bounty_last_commit == {}
 
 
 def test_resurrect_clears_active_fines_too(tmp_path):
@@ -59,9 +58,7 @@ def test_scan_active_bounties_clears_on_resurrect(tmp_path):
         '{"timestamp":"2026-08-23T18:02:38Z","event":"Resurrect","Option":"recover","Cost":2000,"Bankrupt":false}\n',
         encoding="utf-8",
     )
-    active, last_commit = scan_active_bounties_with_dates(journal_dir)
-    assert active == {}
-    assert last_commit == {}
+    assert scan_active_bounties(journal_dir) == {}
 
 
 def test_scan_active_bounties_keeps_unrelated_later_bounty_after_resurrect(tmp_path):
@@ -75,8 +72,7 @@ def test_scan_active_bounties_keeps_unrelated_later_bounty_after_resurrect(tmp_p
         '"Faction":"Faction B","Bounty":500}\n',
         encoding="utf-8",
     )
-    active, _ = scan_active_bounties_with_dates(journal_dir)
-    assert active == {"Faction B": 500}
+    assert scan_active_bounties(journal_dir) == {"Faction B": 500}
 
 
 # --- historical scan reconstruction (fine_scanner.py) ---

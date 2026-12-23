@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 from datetime import datetime, timezone
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 
 def relative_time(iso_str: str) -> Tuple[str, float]:
@@ -40,29 +40,6 @@ CRIME_TIER_HELP = ("Tier 1-2: pay at any Administrative Contact (station or flee
                    "Syndicate Administrator). Tier 3: hand yourself in to authority ships or an Administrative "
                    "Contact and go to prison. Tier 4-5: pay a Record Cleaner (Medium/High Criminal systems). "
                    "Your Crime Tier shows in the cockpit.")
-
-
-def bounty_age_days(commit_ts: str) -> Optional[float]:
-    """Age in days since a bounty/fine's CommitCrime timestamp (ISO-8601
-    UTC, e.g. "2026-08-23T18:01:51Z") — used for the 7-day dormancy cutoff
-    (a dormant bounty is hidden from scans, only payable at a station the
-    issuing faction controls). Same fromisoformat-based UTC parsing as
-    relative_time() above — NOT time.mktime(time.strptime(...)), which
-    misinterprets a naive struct_time as local time rather than UTC and
-    previously gave every non-UTC commander a skewed dormancy countdown
-    (duplicated identically in two panels before both were pointed here)."""
-    if not commit_ts:
-        return None
-    try:
-        ts = commit_ts.strip()
-        if ts.endswith("Z"):
-            ts = ts[:-1] + "+00:00"
-        dt = datetime.fromisoformat(ts)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds()) / 86400.0
-    except (ValueError, TypeError):
-        return None
 
 
 def clean_token(value: Any) -> Any:

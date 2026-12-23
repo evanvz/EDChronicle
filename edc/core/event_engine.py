@@ -1213,9 +1213,6 @@ class EventEngine:
                     active = dict(getattr(self.state, "active_bounties", None) or {})
                     active[faction] = active.get(faction, 0) + bounty
                     self.state.active_bounties = active
-                    last = dict(getattr(self.state, "bounty_last_commit", None) or {})
-                    last[faction] = event.get("timestamp") or ""
-                    self.state.bounty_last_commit = last
                 except Exception:
                     log.exception("Combat state update failed: active bounties")
 
@@ -1302,12 +1299,6 @@ class EventEngine:
                 else:
                     active.clear()
                 self.state.active_bounties = active
-                last = dict(getattr(self.state, "bounty_last_commit", None) or {})
-                if isinstance(faction, str) and faction:
-                    last.pop(faction, None)
-                else:
-                    last.clear()
-                self.state.bounty_last_commit = last
             except Exception:
                 log.exception("Combat state update failed: bounties cleared")
 
@@ -1345,7 +1336,6 @@ class EventEngine:
             # nothing ever cleared it. No-op if nothing was owed.
             try:
                 self.state.active_bounties = {}
-                self.state.bounty_last_commit = {}
                 self.state.active_fines = {}
             except Exception:
                 log.exception("Combat state update failed: bounties and fines reset")
