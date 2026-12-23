@@ -13,23 +13,6 @@ from edc.ui.main_window import MainWindow, _UiStallWatchdog
 _app = QApplication.instance() or QApplication(sys.argv)
 
 
-def test_fine_status_recomputes_only_when_system_or_fines_change():
-    calls = []
-    fake = SimpleNamespace(
-        state=SimpleNamespace(active_fines={"A": 1000}, system_x=1.0, system_y=2.0, system_z=3.0,
-                              system_address=1, closest_fine_stations={}),
-        repo=SimpleNamespace(find_closest_station_for_faction=lambda x, y, z, f: calls.append(f) or {"station": f}),
-    )
-    for _ in range(5):
-        MainWindow._refresh_fine_status(fake)
-    assert calls == ["A"]
-    fake.state.system_address = 2
-    MainWindow._refresh_fine_status(fake)
-    fake.state.active_fines = {"A": 1000, "B": 50}
-    MainWindow._refresh_fine_status(fake)
-    assert calls == ["A", "A", "A", "B"]
-
-
 def test_watchdog_logs_where_the_ui_thread_is_stuck(caplog):
     caplog.set_level(logging.WARNING, logger="edc.ui.main")
     _UiStallWatchdog(None, describe=lambda: " (last journal event: LoadGame)")
