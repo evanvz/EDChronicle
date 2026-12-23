@@ -147,9 +147,6 @@ class GameState:
     # station controlled by the issuing faction, per Frontier's Crime &
     # Punishment rules), so the age matters as much as the amount.
     bounty_last_commit: Dict[str, str] = field(default_factory=dict)
-    # Closest known station offering Interstellar Factors, not owned by any
-    # currently-bounty-issuing faction — see main_window._refresh_bounty_status.
-    closest_interstellar_factors: Optional[Dict[str, Any]] = None
     closest_squadron_station: Optional[Dict[str, Any]] = None
 
     # Fines (CommitCrime with a Fine field, cleared by PayFines) are a

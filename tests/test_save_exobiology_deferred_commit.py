@@ -4,7 +4,7 @@ items per tick, but a bootstrap replay of historical journals can mature
 several species to Complete in one call -- now wrapped in one
 deferred_commit() for that burst case. Fake-self/SimpleNamespace pattern
 already established for MainWindow method tests (see
-test_bounty_if_candidates_cache.py), real Repository/Database (tmp_path)
+test_combat_quip_pp_gate.py), real Repository/Database (tmp_path)
 since commit timing is what's under test, matching
 test_database_deferred_commit.py's second-connection-observes-timing
 pattern."""

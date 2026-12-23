@@ -7,8 +7,7 @@ must only fire when our own pledged power actually has stake here
 live: a Li Yong-Rui CZ ship got that phrasing in a system the player's
 pledged power had zero presence in, purely because its power differed
 from ours. Uses the fake-self/SimpleNamespace pattern already
-established for MainWindow method tests (see
-test_bounty_if_candidates_cache.py)."""
+established for MainWindow method tests."""
 from types import SimpleNamespace
 
 from edc.ui.main_window import MainWindow

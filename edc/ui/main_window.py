@@ -465,31 +465,6 @@ class _StartupHistoryScanWorker(QObject):
         self.finished.emit(result)
 
 
-class _FacilitatorCandidatesWorker(QObject):
-    """Interstellar Factors candidate stations for the outstanding bounties'
-    factions, off the UI thread (own DB connection)."""
-    finished = pyqtSignal(object, object)  # key (frozenset of factions), candidates
-
-    def __init__(self, db_path, factions_key):
-        super().__init__()
-        self._db_path = db_path
-        self._key = factions_key
-
-    def run(self):
-        from persistence.database import Database
-        from persistence.repository import Repository
-
-        candidates = []
-        db = Database(self._db_path)
-        try:
-            candidates = Repository(db).get_facilitator_candidates(list(self._key))
-        except Exception:
-            log.exception("Failed to load Interstellar Factors candidates")
-        finally:
-            db.close()
-        self.finished.emit(self._key, candidates)
-
-
 class _IntelDataWorker(QObject):
     """Loads the Intel tab's two slow queries (~2.5s each) off the UI thread,
     with its own DB connection per the cross-thread rule."""
@@ -2593,18 +2568,6 @@ class MainWindow(QMainWindow):
         # separately invalidates it, see _on_eddn_flush_finished).
         self._codex_sightings_cache: dict = {}
         self._codex_sightings_cache_system: int | None = None
-
-        # _refresh_bounty_status() re-ran find_closest_interstellar_factors's
-        # O(24,783)-candidate SQL query on every 75ms-debounced HUD tick
-        # whenever a bounty was outstanding -- confirmed live (py-spy) as a
-        # multi-minute freeze during combat. The candidate set only depends
-        # on which factions are excluded, not the ship's position, so it's
-        # cached per exclude_factions set; only the cheap Python
-        # closest-distance pass is redone each tick.
-        self._if_candidates: list = []
-        self._if_candidates_key: frozenset = frozenset()
-        self._if_thread: QThread | None = None
-        self._if_worker = None
 
         # Canonical paths: app_dir for shipped assets, settings_dir for writable JSON/caches.
         app_dir = Path(getattr(self.cfg_store, "app_dir", Path.cwd()))
@@ -6769,7 +6732,6 @@ class MainWindow(QMainWindow):
         self._refresh_exploration()
         self._refresh_exobiology()
         self._refresh_powerplay()
-        self._refresh_bounty_status()
         self._refresh_fine_status()
         self._refresh_squadron_station()
         self._refresh_combat()
@@ -6851,66 +6813,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_squadron(self):
         self.colonisation_panel.refresh(self.state)
-
-    def _start_if_candidates_load(self, key) -> None:
-        if self._if_thread and self._if_thread.isRunning():
-            return  # the key is re-checked on the next refresh after it lands
-        self._if_worker = _FacilitatorCandidatesWorker(self.repo.db.db_path, key)
-        if self._if_thread is not None:
-            self._if_thread.wait()
-        self._if_thread = QThread()
-        self._if_worker.moveToThread(self._if_thread)
-        self._if_thread.started.connect(self._if_worker.run)
-        self._if_worker.finished.connect(self._on_facilitator_candidates)
-        self._if_worker.finished.connect(self._if_thread.quit, Qt.ConnectionType.DirectConnection)
-        self._if_thread.start()
-
-    def _on_facilitator_candidates(self, key, candidates) -> None:
-        self._if_candidates = candidates
-        self._if_candidates_key = key
-        self._schedule_hud_refresh()
-
-    def _refresh_bounty_status(self):
-        """
-        If a bounty is currently outstanding (CommitCrime with no matching
-        PayBounties yet), find the closest station we've personally
-        confirmed offers Interstellar Factors, excluding any station owned
-        by an issuing faction — that station can't clear the bounty.
-
-        A bounty 7+ days old goes DORMANT (see bounty_scanner.py) and is
-        only payable at a station the issuing faction controls, never at
-        Interstellar Factors — so a dormant bounty must never produce an
-        IF suggestion (confirmed live: the game's own IF menu shows
-        nothing for one, so recommending a station for it is just wrong).
-        """
-        active = getattr(self.state, "active_bounties", None) or {}
-        if not active:
-            self.state.closest_interstellar_factors = None
-            return
-        last_commit = getattr(self.state, "bounty_last_commit", None) or {}
-        payable = {
-            faction: amount for faction, amount in active.items()
-            if (fmt.bounty_age_days(last_commit.get(faction) or "") or 0) < 7
-        }
-        if not payable:
-            self.state.closest_interstellar_factors = None
-            return
-        x, y, z = self.state.system_x, self.state.system_y, self.state.system_z
-        if not all(isinstance(v, (int, float)) for v in (x, y, z)):
-            return
-        payable_key = frozenset(payable.keys())
-        if self._if_candidates_key != payable_key:
-            # The candidates query took 2.7s on the UI thread at startup
-            # (stall detector, 2026-10-02) -- load it in the background; the
-            # distance pick below runs once it arrives.
-            self._start_if_candidates_load(payable_key)
-            return
-        try:
-            self.state.closest_interstellar_factors = self.repo.closest_facilitator_from_candidates(
-                self._if_candidates, x, y, z, exclude_factions=list(payable.keys())
-            )
-        except Exception:
-            log.exception("Failed to find closest Interstellar Factors station")
 
     def _refresh_fine_status(self):
         """
