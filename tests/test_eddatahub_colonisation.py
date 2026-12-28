@@ -8,6 +8,7 @@ from edc.core import eddatahub_client as c
 class Resp:
     def __init__(self, data, status=200):
         self.data, self.status = data, status
+        self.status_code = status
 
     def raise_for_status(self):
         if self.status >= 400:
@@ -63,7 +64,7 @@ def test_system_dict_and_shapes(monkeypatch):
     monkeypatch.setattr(c.requests, "get", lambda *a, **k: Resp([]))
     assert c.fetch_colonisation_system("http://hub", 1) is None
     monkeypatch.setattr(c.requests, "get", lambda *a, **k: Resp({}, 404))
-    assert c.fetch_colonisation_system("http://hub", 1) is None
+    assert c.fetch_colonisation_system("http://hub", 1) == {}               # not on the list, hub reachable
 
 
 def test_system_sends_faction_only_when_set(calls):

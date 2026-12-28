@@ -229,7 +229,8 @@ class ColonisationDesignDialog(_WorkerThreads, QDialog):
             return
         system = result[1]
         if not system:
-            self._banner.setText("EDDataHub not reachable, or this system isn't on its colonisation list")
+            self._banner.setText("This system isn't on EDDataHub's colonisation list" if system == {}
+                                 else "EDDataHub not reachable")
             self._banner.setStyleSheet(_RED)
             return
         self._system = system

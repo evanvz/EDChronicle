@@ -86,7 +86,12 @@ def test_combo_groups_cluster_root_before_moons(monkeypatch):
 
 def test_hub_unreachable(monkeypatch):
     d = _dialog(monkeypatch, None)
-    assert d._banner.text().startswith("EDDataHub not reachable") and not d._combo.isEnabled()
+    assert d._banner.text().startswith("EDDataHub not reachable") and not d._combo.isEnabled()
+
+
+def test_system_not_on_hub_list(monkeypatch):
+    d = _dialog(monkeypatch, {})
+    assert d._banner.text() == "This system isn't on EDDataHub's colonisation list" and not d._combo.isEnabled()
 
 
 def _blocked(monkeypatch, gate):

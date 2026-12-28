@@ -175,13 +175,16 @@ def fetch_colonisation_search(base_url: str, x: float, y: float, z: float, radiu
 
 
 def fetch_colonisation_system(base_url: str, id64: int, faction: Optional[str] = None) -> Optional[dict]:
-    """One claimable system with its bodies, and with faction its claim stations within 15 ly. None when unknown
-    or the hub isn't reachable."""
+    """One claimable system with its bodies, and with faction its claim stations within 15 ly. {} when the hub doesn't
+    list it (404), None when the hub isn't reachable or answers nonsense."""
     if not base_url:
         return None
     try:
         resp = requests.get(f"{base_url.rstrip('/')}/api/colonisation-system", params={"id64": id64, **({"faction": faction} if faction else {})},
                             headers={"User-Agent": USER_AGENT}, timeout=_TIMEOUT)
+        if resp.status_code == 404:
+            log.info("EDDataHub colonisation list has no system %s", id64)
+            return {}
         resp.raise_for_status()
         row = resp.json()
         if not isinstance(row, dict):
