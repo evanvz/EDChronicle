@@ -61,3 +61,51 @@ def test_npc_comms_use_every_other_voice():
     assert {"af_heart", "bf_emma", "ff_siwis", "jm_kumo"} <= kokoro
     engine._voice_index = 0                                               # Commander voice changed to Heart
     assert "af_heart" not in {tts._KOKORO_VOICE.get(v) or v for v in engine._npc_voices()}
+
+
+def test_phonon_engine_speaks_offline_and_falls_back_to_windows():
+    from types import SimpleNamespace
+    loop = asyncio.new_event_loop()
+    engine = tts.TTSEngine()
+    engine.load_from_config(SimpleNamespace(tts_engine="phonon", phonon_voice_index=0))
+    tts._phonon_failed = False
+    try:
+        wav, sr = tts._synth_wav(loop, "Phonon test.", "Toby")
+        assert wav[:4] == b"RIFF" and sr == 24000
+        wav, _ = tts._synth_wav(loop, "Unknown voice uses the default.", "en-US-GuyNeural")  # never downloads
+        assert wav[:4] == b"RIFF"
+        tts._phonon_failed = True
+        wav, sr = tts._synth_wav(loop, "Windows test.", "Toby")
+        assert sr == 16000
+    finally:
+        tts._phonon_failed = False
+        engine.load_from_config(SimpleNamespace(tts_engine="kokoro"))
+        loop.close()
+
+
+def test_phonon_has_its_own_voice_list_and_saved_choice():
+    from types import SimpleNamespace
+    engine = tts.TTSEngine(voice_index=2)
+    try:
+        engine.load_from_config(SimpleNamespace(tts_engine="phonon", phonon_voice_index=1, tts_voice_index=2))
+        voices = dict(engine.get_available_voices())
+        assert len(voices) == 43 and voices[0] == "Default — Phonon default" and voices[1] == "Zoey — US Female"
+        assert engine._commander_voice() == "Zoey"
+        pool = engine._npc_voices()
+        assert "Zoey" not in pool and "Hugh" not in pool and "Azgorath" not in pool   # commander, squadron, character
+        assert len(pool) == 29                                                      # 30 people minus commander and squadron
+        assert engine._squadron_voice() == "Hugh"
+        engine.load_from_config(SimpleNamespace(tts_engine="kokoro", phonon_voice_index=1, tts_voice_index=2))
+        assert engine._commander_voice() == "en-US-GuyNeural"                        # Kokoro choice kept
+        assert len(engine.get_available_voices()) == 54
+    finally:
+        engine.load_from_config(SimpleNamespace(tts_engine="kokoro"))
+
+
+def test_phonon_manifest_names_match_downloaded_voice_files():
+    import json
+    from pathlib import Path
+    m = json.loads(Path("settings/phonon_voices.json").read_text(encoding="utf-8"))
+    names = [v["name"] for v in m["voices"] if v.get("voice_id")]
+    assert len(names) == len(set(names)) == 42
+    assert all(len(v["sha256"]) == 64 for v in m["voices"] if v.get("voice_id"))

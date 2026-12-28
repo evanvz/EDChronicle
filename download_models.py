@@ -132,7 +132,35 @@ def ensure_kokoro_model() -> bool:
     return True
 
 
+def ensure_phonon_model() -> bool:
+    """Optional second neural TTS engine (Phonon 31m + its English voices), chosen in settings.
+    Files and pinned revisions are listed in settings/phonon_voices.json."""
+    import json
+    tag = "[tts]"
+    manifest = json.loads((APP_DIR / "settings" / "phonon_voices.json").read_text(encoding="utf-8"))
+    hf = "https://huggingface.co/"
+    model_url = f"{hf}{manifest['model_repo']}/resolve/{manifest['model_revision']}/"
+    voices_url = f"{hf}{manifest['voices_repo']}/resolve/{manifest['voices_revision']}/voices/"
+    wanted = [(MODELS_DIR / "phonon" / name, model_url + name, sha)
+              for name, sha in manifest["model_files"].items()]
+    wanted += [(MODELS_DIR / "phonon" / "voices" / f"{v['name']}.safetensors", voices_url + f"{v['voice_id']}.safetensors",
+                v["sha256"]) for v in manifest["voices"] if v.get("voice_id")]
+    for dest, url, sha256 in wanted:
+        if dest.exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        print(f"{tag} Downloading Phonon {dest.name}...")
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        if not _fetch([url], tmp, sha256, tag):
+            return False
+        tmp.rename(dest)
+    print(f"{tag} Phonon model ready at {MODELS_DIR / 'phonon'}")
+    return True
+
+
 if __name__ == "__main__":
     vosk_ok = ensure_vosk_model()
     kokoro_ok = ensure_kokoro_model()
+    if not ensure_phonon_model():
+        print("[tts] WARNING: Phonon download failed; the Kokoro voices still work. Re-run install.bat to retry.")
     sys.exit(0 if vosk_ok and kokoro_ok else 1)

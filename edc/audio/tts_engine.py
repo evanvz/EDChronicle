@@ -21,6 +21,7 @@ Kokoro and WinRT only render WAV bytes in memory (no audio device, no SAPI5); we
 them ourselves.
 """
 
+import json
 import logging
 import queue
 import random
@@ -119,6 +120,13 @@ def _kokoro_wav(text: str, voice: str, speed: float) -> tuple[bytes, int] | None
             _kokoro_failed = True
             log.warning("Kokoro TTS unavailable (%s) — using Windows voice", e)
             return None
+    return _wav(samples, sr)
+
+
+def _wav(samples, sr: int) -> tuple[bytes, int]:
+    import io
+    import wave
+    import numpy as np
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("int16").tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -127,6 +135,47 @@ def _kokoro_wav(text: str, voice: str, speed: float) -> tuple[bytes, int] | None
         wf.setframerate(sr)
         wf.writeframes(pcm)
     return buf.getvalue(), sr
+
+
+# Phonon (models/phonon, installed by download_models.py): the second neural engine, picked in
+# settings (Evan 2026-12-28). Its voices are listed in settings/phonon_voices.json.
+_PHONON_DIR = Path(__file__).resolve().parents[2] / "models" / "phonon"
+_PHONON_VOICES = json.loads((Path(__file__).resolve().parents[2] / "settings" / "phonon_voices.json")
+                            .read_text(encoding="utf-8"))["voices"]
+_phonon_lock = threading.Lock()
+_phonon: dict = {}       # duration_delta -> ptts.TTS; speed is fixed when a model loads (~0.4 s)
+_phonon_failed = False
+_engine = "kokoro"       # "kokoro" or "phonon", set by TTSEngine.load_from_config
+
+
+def _phonon_delta(speed: float) -> float:
+    # 0 at the default rate: Evan preferred Phonon's own pace to a -0.3 speed-up (2026-12-28)
+    return round(min(0.5, max(-0.5, 1.0 - speed)), 2)
+
+
+def _phonon_wav(text: str, voice: str, speed: float) -> tuple[bytes, int] | None:
+    """Offline neural voice (Phonon). Returns None if Phonon isn't available."""
+    global _phonon_failed
+    with _phonon_lock:
+        if _phonon_failed:
+            return None
+        try:
+            delta = _phonon_delta(speed)
+            if delta not in _phonon:
+                import ptts
+                ptts.set_num_threads(4)
+                _phonon[delta] = ptts.TTS(str(_PHONON_DIR), lang="en", conditions={"duration_delta": delta})
+                log.info("Phonon TTS loaded from %s (duration_delta %s)", _PHONON_DIR, delta)
+            tts = _phonon[delta]
+            # Only local voices: an unknown name would make ptts download it from its catalogue
+            name = "default" if voice == "Default" else voice
+            samples = tts.synth(text, voice=name if name in tts.voices else "default")
+            sr = tts.sample_rate
+        except Exception as e:
+            _phonon_failed = True
+            log.warning("Phonon TTS unavailable (%s) — using Windows voice", e)
+            return None
+    return _wav(samples, sr)
 
 
 def _ship_computer_fx(data, sr: int):
@@ -147,10 +196,10 @@ def _ship_computer_fx(data, sr: int):
 
 
 def _synth_wav(loop, text: str, voice: str, speed: float = 1.0) -> tuple[bytes, int]:
-    """Return (wav_bytes, sample_rate): Kokoro, else the Windows voice."""
+    """Return (wav_bytes, sample_rate): the chosen neural engine, else the Windows voice."""
     import io
     import wave
-    result = _kokoro_wav(text, voice, speed)
+    result = (_phonon_wav if _engine == "phonon" else _kokoro_wav)(text, voice, speed)
     if result:
         return result
     wav_bytes = loop.run_until_complete(_windows_wav(text, speed))
@@ -202,6 +251,12 @@ _ACCENT = {"a": "US", "b": "GB", "e": "Spanish accent", "f": "French accent", "h
 _ALERT_VOICE_POOL += _EXTRA_KOKORO_VOICES
 _ALERT_VOICE_DISPLAY += [f"{v[3:].capitalize()} — {_ACCENT[v[0]]} {'Female' if v[1] == 'f' else 'Male'}"
                          for v in _EXTRA_KOKORO_VOICES]
+
+_PHONON_POOL = [v["name"] for v in _PHONON_VOICES]
+_PHONON_DISPLAY = [
+    f"{v['name']} — " + ("Character" if v.get("character") else "Phonon default" if v["name"] == "Default"
+                         else f"{'GB' if v['locale'] == 'en-gb' else 'US'} {v['gender'].capitalize()}")
+    for v in _PHONON_VOICES]
 
 
 class TTSWorker(QObject):
@@ -258,7 +313,8 @@ class TTSWorker(QObject):
                 data = data.astype("float32")
             if data.ndim > 1:
                 data = data[:, 0]
-            data = _ship_computer_fx(data, sr)
+            if _engine != "phonon":   # Evan 2026-12-28: the effect makes Phonon voices vibrate
+                data = _ship_computer_fx(data, sr)
             pcm = (np.clip(data * float(self._volume) * float(vol_scale), -1.0, 1.0) * 32767).astype("int16").tobytes()
 
             from edc.audio.play_proc import play
@@ -424,6 +480,15 @@ class TTSEngine:
         self._comms_voice_pool: list[str] = []
         self._last_comms_voice: str | None = None
         self._output_device_name: str | None = None
+        self._phonon_voice_index = 0
+
+    def _pool(self) -> list:
+        return _PHONON_POOL if _engine == "phonon" else _ALERT_VOICE_POOL
+
+    def _commander_voice(self, index: int | None = None) -> str:
+        pool = self._pool()
+        i = (self._phonon_voice_index if _engine == "phonon" else self._voice_index) if index is None else index
+        return pool[i] if 0 <= i < len(pool) else pool[0]
 
     def set_output_device(self, device_name: str | None):
         """Set the audio output device by name (None = OS default). Applies immediately."""
@@ -437,10 +502,11 @@ class TTSEngine:
         """Start the TTS worker thread."""
         if self._thread and self._thread.isRunning():
             return
-        threading.Thread(target=_preload_kokoro, name="kokoro-preload", daemon=True).start()
+        if _engine == "kokoro":
+            threading.Thread(target=_preload_kokoro, name="kokoro-preload", daemon=True).start()
         from edc.audio.play_proc import warm
         warm()
-        voice_name = _ALERT_VOICE_POOL[self._voice_index] if self._voice_index < len(_ALERT_VOICE_POOL) else _ALERT_VOICE_POOL[0]
+        voice_name = self._commander_voice()
         self._worker = TTSWorker(
             self._queue, self._rate, self._volume,
             self._voice_index, voice_name
@@ -592,6 +658,10 @@ class TTSEngine:
     # simulated NPC background chatter, so it should sound like the same
     # "operator" every time rather than a different random voice per line.
     _SQUADRON_VOICE = "en-US-SteffanNeural"
+    _PHONON_SQUADRON_VOICE = "Hugh"
+
+    def _squadron_voice(self) -> str:
+        return self._PHONON_SQUADRON_VOICE if _engine == "phonon" else self._SQUADRON_VOICE
 
     def speak_squadron(self, text: str):
         """Queue a squadron-chat phrase using a fixed voice distinct from
@@ -604,17 +674,20 @@ class TTSEngine:
             return
         self._comms_counter += 1
         try:
-            self._comms_queue.put_nowait((5, self._comms_counter, text, self._SQUADRON_VOICE))
+            self._comms_queue.put_nowait((5, self._comms_counter, text, self._squadron_voice()))
         except Exception:
             pass
 
     def _npc_voices(self) -> list:
         """NPC comms: every installed voice -- female and accented ones too --
         except the Commander Assist voice and the squadron voice, which stay
-        fixed and easy to tell apart (each Kokoro voice once)."""
+        fixed and easy to tell apart (each Kokoro voice once). Phonon: its character voices
+        (demons, dragons, ...) are left out of NPC chatter."""
+        if _engine == "phonon":
+            taken = {self._commander_voice(), self._PHONON_SQUADRON_VOICE}
+            return [v["name"] for v in _PHONON_VOICES if v["name"] not in taken and not v.get("character")]
         kokoro = lambda v: _KOKORO_VOICE.get(v) or v
-        commander = _ALERT_VOICE_POOL[self._voice_index] if self._voice_index < len(_ALERT_VOICE_POOL) else _ALERT_VOICE_POOL[0]
-        taken = {kokoro(commander), kokoro(self._SQUADRON_VOICE)}
+        taken = {kokoro(self._commander_voice()), kokoro(self._SQUADRON_VOICE)}
         out = []
         for v in _ALERT_VOICE_POOL:
             if kokoro(v) not in taken:
@@ -624,7 +697,10 @@ class TTSEngine:
 
     def load_from_config(self, cfg):
         """Apply settings from AppConfig."""
+        global _engine
         try:
+            _engine = "phonon" if getattr(cfg, "tts_engine", "kokoro") == "phonon" else "kokoro"
+            self._phonon_voice_index = int(getattr(cfg, "phonon_voice_index", 0) or 0)
             self._enabled = bool(getattr(cfg, "tts_enabled", False))
             self._rate    = int(getattr(cfg, "tts_rate", 175) or 175)
             self._volume        = float(getattr(cfg, "tts_volume", 0.9) or 0.9)
@@ -636,11 +712,7 @@ class TTSEngine:
             if self._worker:
                 self._worker._rate       = self._rate
                 self._worker._volume     = self._volume
-                self._worker._voice_name = (
-                    _ALERT_VOICE_POOL[self._voice_index]
-                    if self._voice_index < len(_ALERT_VOICE_POOL)
-                    else _ALERT_VOICE_POOL[0]
-                )
+                self._worker._voice_name = self._commander_voice()
             if self._comms_worker:
                 self._comms_worker._rate   = self._comms_rate
                 self._comms_worker._volume = self._comms_volume
@@ -652,7 +724,7 @@ class TTSEngine:
         """Speak a test phrase using the exact selected voice. Runs in a daemon thread."""
         import asyncio
         import threading
-        voice_name = _ALERT_VOICE_POOL[voice_index] if voice_index < len(_ALERT_VOICE_POOL) else _ALERT_VOICE_POOL[0]
+        voice_name = self._commander_voice(voice_index)
         worker = TTSWorker(queue.PriorityQueue(), self._rate, self._volume, voice_index, voice_name)
 
         def _run_test():
@@ -668,6 +740,6 @@ class TTSEngine:
         threading.Thread(target=_run_test, daemon=True).start()
 
     def get_available_voices(self) -> list:
-        """Returns list of (index, display_name) for settings dialog — Kokoro voices."""
-        return list(enumerate(_ALERT_VOICE_DISPLAY))
+        """Returns list of (index, display_name) for settings dialog — the chosen engine's voices."""
+        return list(enumerate(_PHONON_DISPLAY if _engine == "phonon" else _ALERT_VOICE_DISPLAY))
 

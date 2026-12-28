@@ -3191,6 +3191,14 @@ class MainWindow(QMainWindow):
         self.tts_enabled_check.toggled.connect(self._on_tts_enabled_changed)
         st.addWidget(self.tts_enabled_check)
 
+        # --- Voice engine (Evan 2026-12-28: Kokoro or Phonon, each with its own voice list) ---
+        st.addWidget(QLabel("Voice engine"))
+        self.tts_engine_combo = QComboBox()
+        self.tts_engine_combo.addItems(["Kokoro", "Phonon"])
+        self.tts_engine_combo.setCurrentIndex(1 if getattr(self.cfg, "tts_engine", "kokoro") == "phonon" else 0)
+        self.tts_engine_combo.currentIndexChanged.connect(self._on_tts_engine_changed)
+        st.addWidget(self.tts_engine_combo)
+
         # --- Main voice ---
         st.addWidget(QLabel("Main voice (takes effect on restart after saving)"))
         voice_row = QHBoxLayout()
@@ -5384,7 +5392,8 @@ class MainWindow(QMainWindow):
         self.voice_combo.clear()
         for _, vname in self.tts.get_available_voices():
             self.voice_combo.addItem(vname)
-        self.voice_combo.setCurrentIndex(int(getattr(self.cfg, "tts_voice_index", 0)))
+        key = "phonon_voice_index" if getattr(self.cfg, "tts_engine", "kokoro") == "phonon" else "tts_voice_index"
+        self.voice_combo.setCurrentIndex(int(getattr(self.cfg, key, 0)))
         self.voice_combo.blockSignals(False)
 
     def _on_eddn_contribute_toggled(self, checked: bool):
@@ -5817,7 +5826,19 @@ class MainWindow(QMainWindow):
 
     def _on_main_voice_changed(self, idx: int):
         try:
-            self.cfg.tts_voice_index = idx
+            if getattr(self.cfg, "tts_engine", "kokoro") == "phonon":
+                self.cfg.phonon_voice_index = idx
+            else:
+                self.cfg.tts_voice_index = idx
+            self.cfg_store.save(self.cfg)
+        except Exception:
+            log.exception("Setting not saved")
+
+    def _on_tts_engine_changed(self, idx: int):
+        try:
+            self.cfg.tts_engine = "phonon" if idx == 1 else "kokoro"
+            self.tts.load_from_config(self.cfg)
+            self._populate_voice_combo()
             self.cfg_store.save(self.cfg)
         except Exception:
             log.exception("Setting not saved")

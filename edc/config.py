@@ -40,6 +40,8 @@ class AppConfig:
     tts_rate: int = 175
     tts_volume: float = 0.9
     tts_voice_index: int = 0
+    tts_engine: str = "kokoro"   # "kokoro" or "phonon"
+    phonon_voice_index: int = 0
     tts_events: dict = None
     comms_enabled: bool = True
     comms_voice_index: int = 1
@@ -205,6 +207,8 @@ class ConfigStore:
                 tts_rate=int(data.get("tts_rate", 175) or 175),
                 tts_volume=float(data.get("tts_volume", 0.9) or 0.9),
                 tts_voice_index=int(data.get("tts_voice_index", 0) or 0),
+                tts_engine="phonon" if data.get("tts_engine") == "phonon" else "kokoro",
+                phonon_voice_index=int(data.get("phonon_voice_index", 0) or 0),
                 comms_enabled=bool(data.get("comms_enabled", False)),
                 comms_voice_index=int(data.get("comms_voice_index", 1) or 1),
                 comms_volume=float(data.get("comms_volume", 0.35) or 0.35),
@@ -254,6 +258,8 @@ class ConfigStore:
                         "tts_rate": int(getattr(cfg, "tts_rate", 175) or 175),
                         "tts_volume": float(getattr(cfg, "tts_volume", 0.9) or 0.9),
                         "tts_voice_index": int(getattr(cfg, "tts_voice_index", 0) or 0),
+                        "tts_engine": getattr(cfg, "tts_engine", "kokoro") or "kokoro",
+                        "phonon_voice_index": int(getattr(cfg, "phonon_voice_index", 0) or 0),
                         "tts_events": getattr(cfg, "tts_events", {}),
                         "comms_enabled": bool(getattr(cfg, "comms_enabled", False)),
                         "comms_voice_index": int(getattr(cfg, "comms_voice_index", 1) or 1),
