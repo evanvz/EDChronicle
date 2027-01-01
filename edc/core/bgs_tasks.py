@@ -1159,15 +1159,19 @@ def _bgs_guide(task: dict, limits: dict, population_basis: str = "") -> str:
     opponent = task.get("opponent_name") or "the other side"
     task_type = task["task_type"]
     if task_type == "hinder":
-        # SINC Complete BGS Guide 2024, "Reducing influence" (p36-39), cheapest first.
+        # SINC Complete BGS Guide 2024, "Reducing influence" (p36-39), cheapest first;
+        # Law & Disorder changes from the SINC BGS Guide 2027 v4.0 draft (2026-12-29), p52-67.
         return (f"Influence is zero-sum, so boosting the other factions here pushes {faction} down without "
                 f"costing reputation. Take missions that show a red − effect on them. Letting their missions "
                 f"expire (failing them) costs them about 1 INF each, and you lose reputation with them; "
                 f"abandoning does nothing to their influence. At stations they own: sell at a loss (high-demand "
-                f"goods hurt most) or smuggle via the black market (not if they're an anarchy — that helps "
-                f"them). Clean kills of their ships hurt most — their own Odyssey settlements are full of their "
-                f"ships and have no ATR — but bring big bounties and notoriety: only when your coordinator asks. "
-                f"(SINC Complete BGS Guide 2024, \"Reducing influence\", printed p36-39.)")
+                f"goods hurt most) or smuggle via the black market — since Law & Disorder a much stronger lever, "
+                f"but not if they're a Criminal faction (formerly Anarchy): that helps them. Pirating their ships "
+                f"(Demand Cargo) hurts them too. Against a Criminal faction, don't hunt bounties in its systems: "
+                f"Criminal factions now issue bounties, so that boosts them. Clean kills of their ships hurt most "
+                f"— their own Odyssey settlements are full of their ships and Omnipol (formerly ATR) doesn't come "
+                f"there — but bring big bounties and notoriety: only when your coordinator asks. "
+                f"(SINC Complete BGS Guide 2024, \"Reducing influence\", printed p36-39; 2027 v4.0 draft.)")
     if task_type == "boost":
         return (f"A bit of each: missions for {faction} (about {limits['tier_score']} INF+ per tick), bounties, "
                 f"exploration data and high-demand profitable trade at {faction}-controlled stations "
@@ -1175,8 +1179,9 @@ def _bgs_guide(task: dict, limits: dict, population_basis: str = "") -> str:
     if task_type == "vote":
         return (f"Complete election missions for {faction} — they decide each day. Trade, exploration data "
                 f"and economic missions only break ties. Combat doesn't count in elections.")
-    return (f"Win the most conflict zones for {faction} each day (do the CZ secondary objectives too) — "
-            f"low space CZs are the most efficient. Combat bonds (cashed in this system; squad advice: about every 10M), "
+    return (f"Win the most conflict zones for {faction} each day — low space CZs are the most efficient. "
+            f"Squad advice: do the CZ secondary objectives too (SINC 2027 v4.0 measured they only shorten "
+            f"a CZ, not count towards the day). Combat bonds (cashed in this system; squad advice: about every 10M), "
             f"massacre missions and bounties only break ties; other actions don't count. "
             f"Don't cash bonds for {opponent}.")
 
